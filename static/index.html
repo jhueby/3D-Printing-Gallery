@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>3D Printing Gallery</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header id="bar">
+  <a id="home" href="#/">3D Printing Gallery</a>
+  <nav aria-label="Pages"><a href="#/" data-page="gallery">Models</a><a href="#/history" data-page="history">History</a></nav>
+  <a id="printer" href="#/history"><span class="dot"></span><span id="ptext">Connecting to the printer</span><span id="pbar" hidden><i></i></span></a>
+</header>
+<main id="main" tabindex="-1"><p class="empty">Loading the models</p></main>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

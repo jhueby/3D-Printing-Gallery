@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+
+# secrets, your own models and everything generated
+.env
+.env.*
+!.env.example
+/data/
+/library/*
+!/library/.gitkeep
+
+.claude/

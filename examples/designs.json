@@ -1,0 +1,61 @@
+{
+  "designs": [
+    {
+      "id": "rail-clip",
+      "title": "Rail clip",
+      "group": "Desk",
+      "blurb": "Snaps onto a 22 mm rail. Version 2 has a wider mouth.",
+      "pieces": [
+        {
+          "name": "Clip",
+          "want": 4,
+          "files": [
+            "rail_clip_v1.stl",
+            "rail_clip_v2.stl"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "desk-hook",
+      "title": "Headset hook",
+      "group": "Desk",
+      "blurb": "Slides over the edge of a desk up to 32 mm thick.",
+      "files": [
+        "desk_hook.stl"
+      ]
+    },
+    {
+      "id": "strainer",
+      "title": "Sink strainer",
+      "group": "Kitchen",
+      "blurb": "Catches what the drain shouldn't.",
+      "files": [
+        "strainer.stl"
+      ]
+    },
+    {
+      "id": "parts-tray",
+      "title": "Parts tray",
+      "group": "Workshop",
+      "blurb": "Six bins for screws, with a loose divider.",
+      "files": [
+        "parts_tray.3mf"
+      ]
+    }
+  ],
+  "past_prints": [
+    {
+      "file": "rail_clip_v1.stl",
+      "when": "2026-12-01",
+      "note": "Mouth too tight"
+    },
+    {
+      "file": "strainer.stl",
+      "when": "2026-12-05 18:30"
+    }
+  ],
+  "unsure": [
+    "desk_hook.stl"
+  ]
+}
