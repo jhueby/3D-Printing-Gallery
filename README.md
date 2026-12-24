@@ -85,7 +85,11 @@ Restart the server after editing it.
 | `GALLERY_HOSTS` | this PC only | Host names the server answers to, separated by commas |
 | `GALLERY_ENV` | `.env` | File with the printer's details |
 
-**There is no login.** By default only your own computer can open the page. If you change `GALLERY_BIND` to reach it from elsewhere, anyone who can reach that address can see your models and change your marks, so put it behind something that asks who they are.
+| `GALLERY_ACCESS_TEAM`, `GALLERY_ACCESS_AUD`, `GALLERY_ACCESS_EMAILS` | off | Require a Cloudflare Access sign-in, see below |
+
+**There is no login of its own.** By default only your own computer can open the page. If you change `GALLERY_BIND` to reach it from elsewhere, anyone who can reach that address can see your models and change your marks, so put it behind something that asks who they are.
+
+Cloudflare Access is supported directly. Set your team address (`yourteam.cloudflareaccess.com`), the Access app's audience tag, and the emails allowed in. The server then checks Cloudflare's signature on every request, so opening it by its local address doesn't get around the login.
 
 Back up `data/marks.json` (your counts, notes and plans) and `data/runs.json` (print history). The rest is rebuilt when needed.
 

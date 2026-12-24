@@ -216,7 +216,7 @@ window.addEventListener("hashchange", () => route());
 async function poll() {
   try {
     if (!document.hidden) { const l = await api("/api/live"), rev = S?.rev; live = l; if (!S || l.rev !== rev) { S = await api("/api/state"); live = S.live; refresh(); } else { strip(); if (at.kind === "history" && l.state === "RUNNING") history(); } }
-  } catch { live = { problem: "The gallery server isn't answering" }; strip(); if (!S) main.replaceChildren(h("p", { class: "empty" }, "The gallery server isn't answering. This page tries again every few seconds.")); }
+  } catch { live = { problem: "Connection lost. Reload the page." }; strip(); if (!S) main.replaceChildren(h("p", { class: "empty" }, "The gallery server isn't answering. This page tries again every few seconds.")); }
   setTimeout(poll, 5000);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S) api("/api/live").then(l => { live = l; strip(); }).catch(() => {}); });

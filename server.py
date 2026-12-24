@@ -14,6 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import access  # noqa: E402
 import history as H  # noqa: E402
 
 PORT = int(os.environ.get("GALLERY_PORT", "8101"))
@@ -102,16 +103,18 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(code, json.dumps(obj, ensure_ascii=False).encode())
 
     def allowed(self):
-        """Refuse other host names: stops a web page from reaching this server through a look-alike address."""
-        if (self.headers.get("Host") or "").lower() in HOSTS:
-            return True
-        self.js(dict(error="unknown host"), 403)
-        return False
+        """Refuse other host names (a web page could reach this server through a look-alike address) and, if set up, anyone not signed in."""
+        why = "unknown host" if (self.headers.get("Host") or "").lower() not in HOSTS else access.refuse(self.headers) if access.ON else None
+        if why:
+            self.js(dict(error=why), 403)
+        return not why
 
     def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/healthz":
+            return self.js(dict(ok=True))
         if not self.allowed():
             return
-        path = self.path.split("?")[0]
         if path == "/api/state":
             return self.js(APP.state())
         if path == "/api/live":
@@ -139,8 +142,10 @@ class Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(n)
         # a custom header can't be sent from another site without a pre-flight, which this server never grants
         origin = (self.headers.get("Origin") or "").split("//")[-1].lower()
-        if not self.allowed() or self.headers.get("X-Gallery") != "1" or (origin and origin not in HOSTS):
-            return self.js(dict(error="refused"), 403) if (self.headers.get("Host") or "").lower() in HOSTS else None
+        if not self.allowed():
+            return
+        if self.headers.get("X-Gallery") != "1" or (origin and origin not in HOSTS):
+            return self.js(dict(error="refused"), 403)
         files = APP.catalog()["files"]
         if m := re.match(r"^/thumb/([0-9a-f]{12})$", self.path):
             if m[1] not in files or body[:4] != b"RIFF" or body[8:12] != b"WEBP":
