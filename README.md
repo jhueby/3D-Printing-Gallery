@@ -84,7 +84,6 @@ Restart the server after editing it.
 | `GALLERY_BIND` | `127.0.0.1` | Address to listen on |
 | `GALLERY_HOSTS` | this PC only | Host names the server answers to, separated by commas |
 | `GALLERY_ENV` | `.env` | File with the printer's details |
-
 | `GALLERY_ACCESS_TEAM`, `GALLERY_ACCESS_AUD`, `GALLERY_ACCESS_EMAILS` | off | Require a Cloudflare Access sign-in, see below |
 
 **There is no login of its own.** By default only your own computer can open the page. If you change `GALLERY_BIND` to reach it from elsewhere, anyone who can reach that address can see your models and change your marks, so put it behind something that asks who they are.
