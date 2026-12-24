@@ -176,38 +176,79 @@ def pairs(A, k, B):
     return out
 
 
+def crossing(f, G):
+    """Which of the segments G (n,4) really run through the inside of the convex piece f."""
+    P = np.array(f)
+    E = np.roll(P, -1, 0) - P
+    tol = np.hypot(E[:, 0], E[:, 1]) * 1e-5
+    s = E[:, 0] * (G[:, 1, None] - P[:, 1]) - E[:, 1] * (G[:, 0, None] - P[:, 0])
+    r = E[:, 0] * (G[:, 3, None] - P[:, 1]) - E[:, 1] * (G[:, 2, None] - P[:, 0])
+    out = ((s <= tol) & (r <= tol)).any(1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = s / (s - r)
+    t0 = np.where(s < 0, t, 0.0).max(1)
+    t1 = np.where((s >= 0) & (r < 0), t, 1.0).min(1)
+    return ~out & (t1 - t0 >= 1e-9)
+
+
+def crosses(f, seg):
+    """The same test for one segment, without numpy: faster for short lists."""
+    px, py, qx, qy = seg
+    t0, t1, x, y = 0.0, 1.0, *f[-1]
+    for x2, y2 in f:
+        ex, ey = x2 - x, y2 - y
+        l = (ex * ex + ey * ey) ** .5 * 1e-5
+        s = ex * (py - y) - ey * (px - x)
+        r = ex * (qy - y) - ey * (qx - x)
+        if s <= l and r <= l:
+            return False
+        if s < 0:
+            t0 = max(t0, s / (s - r))
+        elif r < 0:
+            t1 = min(t1, s / (s - r))
+        x, y = x2, y2
+    return t1 - t0 >= 1e-9
+
+
 def split_segments(frags, segs):
-    """Cut the pieces along each segment, but only the pieces the segment really runs through."""
+    """Cut the pieces along each segment, but only the pieces the segment really runs through.
+
+    Each piece carries just the segments that cross it: one that misses a piece also misses everything cut from it."""
+    lines = []
     for px, py, qx, qy in segs:
         a, b = qy - py, px - qx
         L = (a * a + b * b) ** .5
-        if L < 1e-6:
+        if L >= 1e-6:
+            lines.append(((px, py, qx, qy), (a / L, b / L, (a * px + b * py) / L)))
+    G = np.array([g for g, _ in lines], float).reshape(-1, 4)
+    mid = (G[:, :2] + G[:, 2:]) / 2
+    if not lines:
+        return frags
+    x0, y0 = np.minimum(G[:, :2], G[:, 2:]).min(0).tolist()
+    x1, y1 = np.maximum(G[:, :2], G[:, 2:]).max(0).tolist()
+    done, todo = [], []
+    for f in frags:                                      # a big face with many holes: most pieces are nowhere near this one
+        far = all(p[0] <= x0 for p in f) or all(p[0] >= x1 for p in f) or all(p[1] <= y0 for p in f) or all(p[1] >= y1 for p in f)
+        done.append(f) if far else todo.append((f, range(len(lines)), 9e9))
+    while todo:
+        f, k, before = todo.pop()
+        if len(k) > 40:
+            k = np.asarray(k)
+            k = k[crossing(f, G[k])].tolist()
+        else:
+            k = [i for i in k if crosses(f, lines[i][0])]
+        if not k:
+            done.append(f)
             continue
-        a, b = a / L, b / L
-        c = a * px + b * py
-        nxt = []
-        for f in frags:
-            t0, t1, hit, k = 0.0, 1.0, True, len(f)
-            for i in range(k):
-                x, y = f[i]
-                x2, y2 = f[(i + 1) % k]
-                ex, ey = x2 - x, y2 - y
-                l = (ex * ex + ey * ey) ** .5 * 1e-5
-                s = ex * (py - y) - ey * (px - x)
-                r = ex * (qy - y) - ey * (qx - x)
-                if s <= l and r <= l:
-                    hit = False
-                    break
-                if s < 0:
-                    t0 = max(t0, s / (s - r))
-                elif r < 0:
-                    t1 = min(t1, s / (s - r))
-            if not hit or t1 - t0 < 1e-9:
-                nxt.append(f)
-                continue
-            nxt += [x for x in cut(f, a, b, c) if x is not None]
-        frags = nxt
-    return frags
+        if 60 < len(k) < .8 * before:                    # crowded: halve it first, so no cut runs right across the face
+            q = mid[k]
+            ax = int(np.argmax(np.ptp(q, 0)))
+            got = [x for x in cut(f, 1. - ax, float(ax), float(np.median(q[:, ax]))) if x is not None]
+            todo += [(x, k, len(k) if len(got) == 2 else 0) for x in got]
+            continue
+        m = k.pop(len(k) // 2)
+        todo += [(x, k, before) for x in cut(f, *lines[m][1]) if x is not None]
+    return done
 
 
 def surface(parts):
