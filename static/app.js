@@ -23,10 +23,11 @@ function piece(p) {
 }
 function design(d) {
   const ps = needed(d).map(piece), has = s => ps.some(p => p.state === s), done = ps.filter(p => p.state === "printed").length;
-  let state = has("printing") ? "printing" : done === ps.length ? "printed" : done || has("partly") ? "partly" : has("unsure") ? "unsure" : has("failed") ? "failed" : "none";
+  let state = d.pieces.some(p => piece(p).state === "printing") ? "printing" : done === ps.length ? "printed" : done || has("partly") ? "partly" : has("unsure") ? "unsure" : has("failed") ? "failed" : "none";
   if (d.mine.plan === "retired" && state !== "printing") state = "retired"; else if (d.hold && (state === "none" || state === "failed")) state = "hold";
   const label = state !== "partly" ? LABEL[state] : ps.length > 1 ? `${done} of ${ps.length} pieces printed` : `${ps[0].done} of ${needed(d)[0].want} copies printed`;
-  return { state, done, total: ps.length, label, newer: state === "printed" && ps.some(p => p.newer), ask: ps.some(p => p.state === "unsure") };
+  const newer = state === "printed" && ps.some(p => p.newer);
+  return { state, done, total: ps.length, label: newer ? "Printed, newer version ready" : label, newer, ask: ps.some(p => p.state === "unsure") };
 }
 // what is still to print for a design, in seconds and grams
 function left(d) { let s = 0, g = 0; for (const p of needed(d)) { const n = Math.max(0, p.want - piece(p).done), f = F(cur(p)); s += n*(f.seconds || 0); g += n*(f.grams || 0); } return { s, g }; }
@@ -89,7 +90,7 @@ const FILTERS = [["all", "All", () => true], ["todo", "Not printed", s => ["none
 function card(d) {
   const s = design(d), t = s.state === "partly" ? left(d) : total(d), tm = time(t);
   return h("div", { class: "cell" }, h("a", { class: `card${["hold", "retired"].includes(s.state) ? " off" : ""}`, href: `#/m/${d.id}` }, h("div", { class: "plate" }, picture(showFile(d), "")),
-    h("div", { class: "txt" }, h("h3", {}, d.title), h("span", { class: "state", "data-s": s.state }, h("span", { class: "dot" }), s.newer ? "Printed, newer version ready" : s.label), h("span", { class: "facts" }, tm ? (s.state === "partly" ? `${tm} to go` : tm) : "Print time unknown"))),
+    h("div", { class: "txt" }, h("h3", {}, d.title), h("span", { class: "state", "data-s": s.state }, h("span", { class: "dot" }), s.label), h("span", { class: "facts" }, tm ? (s.state === "partly" ? `${tm} to go` : tm) : "Print time unknown"))),
     h("button", { class: "copy", "aria-label": `Copy the ID of ${d.title}`, title: `Copy ${tag(d)}`, onclick: () => copy(nameFor(d)) }, "Copy ID"));
 }
 // folded topics are remembered in this browser; a search opens every topic so no match is hidden
@@ -173,7 +174,7 @@ function side(d, p, file) {
   box.replaceChildren(...[
     h("a", { class: "back", href: "#/" }, "Back to all models"), h("h1", {}, d.title), h("span", { class: "state", "data-s": s.state }, h("span", { class: "dot" }), s.label), h("p", { class: "hint" }, d.blurb),
     h("div", { class: "ident" }, h("code", {}, tag(d, file)), h("button", { class: "btn", title: "Copies the model, piece, version and ID, ready to paste into a chat", onclick: () => copy(nameFor(d, p, file)) }, "Copy ID")), d.source && h("p", { class: "hint" }, `${d.source}.`), d.hold && h("p", { class: "hold hint" }, d.hold),
-    many && h("h2", {}, "Pieces"), many && h("ul", { class: "rows" }, d.pieces.map(x => { const q = piece(x); return h("li", {}, h("a", { class: "row", href: `#/m/${d.id}/${cur(x)}`, "aria-current": x === p ? "true" : null, "data-s": x.want || q.done ? q.state : "none" }, h("span", { class: "dot" }), h("span", { class: "nm" }, x.name), h("span", { class: "st" }, x.want ? (q.state === "partly" || x.want > 1 ? `${q.done} of ${x.want}` : LABEL[q.state]) : q.done ? "Printed" : "Optional"))); })),
+    many && h("h2", {}, "Pieces"), many && h("ul", { class: "rows" }, d.pieces.map(x => { const q = piece(x); return h("li", {}, h("a", { class: "row", href: `#/m/${d.id}/${cur(x)}`, "aria-current": x === p ? "true" : null, "data-s": x.want || q.done || q.state === "printing" ? q.state : "none" }, h("span", { class: "dot" }), h("span", { class: "nm" }, x.name), h("span", { class: "st" }, x.want ? (q.state === "partly" || x.want > 1 ? `${q.done} of ${x.want}` : LABEL[q.state]) : q.state === "printing" ? LABEL.printing : q.done ? "Printed" : "Optional"))); })),
     st.state === "unsure" && h("div", { class: "ask" }, h("p", {}, "This was sent to the printer, but nothing recorded how it ended. Did it print?"), h("div", { class: "count" }, h("button", { class: "btn main", onclick: () => count(1) }, "Yes, it printed"), h("button", { class: "btn", onclick: () => count(0) }, "No"))),
     h("h2", {}, "Times printed"), h("div", { class: "count" }, h("button", { class: "btn sq", "aria-label": "One fewer", disabled: !st.printed, onclick: () => count(st.printed - 1) }, "\u2212"), h("output", {}, String(st.printed)), h("button", { class: "btn sq", "aria-label": "One more", onclick: () => count(st.printed + 1) }, "+"),
       st.by_hand && h("button", { class: "btn", onclick: () => change("/api/mark", { file, printed: null }, "Using the printer's own record") }, "Use the printer's record")),
