@@ -7,6 +7,7 @@ const h = (tag, props = {}, ...kids) => {
   e.append(...kids.flat(3).filter(x => x != null && x !== false)); return e;
 };
 let S = null, live = {}, viewer = null, filter = "all", query = "", scrollY = 0;
+const phone = matchMedia("(max-width: 620px)"), finger = matchMedia("(pointer: coarse)");
 const LABEL = { printed: "Printed", printing: "Printing now", partly: "Partly printed", failed: "Failed last time", unsure: "Did this print?", none: "Not printed", hold: "On hold", retired: "Retired", unknown: "Result unknown" };
 
 /* ---------------------------------------------------------------- facts */
@@ -46,7 +47,8 @@ async function copy(text) {
 
 /* ---------------------------------------------------------------- server */
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", "X-Gallery": "1" }, body: JSON.stringify(body) } : undefined);
+  const r = await fetch(path, { redirect: "manual", ...(body && { method: "POST", headers: { "Content-Type": "application/json", "X-Gallery": "1" }, body: JSON.stringify(body) }) });
+  if (r.type === "opaqueredirect") throw Object.assign(new Error("you've been signed out"), { out: true });   // a login page in front of the gallery
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
 }
 const change = async (path, body, say) => { try { S = await api(path, body); live = S.live; toast(say); refresh(); } catch (e) { toast(`That didn't save: ${e.message}`); } };
@@ -61,7 +63,7 @@ function shot(id) {
     studio.load(m); cancelAnimationFrame(studio.raf); studio.raf = 0; studio.render();
     const small = document.createElement("canvas"); small.width = 640; small.height = 480; const g = small.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(studio.cv, 0, 0, 640, 480);
     const b = await new Promise(r => small.toBlob(r, "image/webp", .86));
-    if (b.type === "image/webp") fetch(`/thumb/${id}`, { method: "POST", headers: { "X-Gallery": "1" }, body: b }).then(r => { if (r.ok && F(id)) F(id).thumb = Math.round(Date.now()/1000); });
+    fetch(`/thumb/${id}`, { method: "POST", headers: { "X-Gallery": "1" }, body: b }).then(r => { if (r.ok && F(id)) F(id).thumb = Math.round(Date.now()/1000); });
     return URL.createObjectURL(b);
   })); shots.get(id).catch(() => shots.delete(id));
   return shots.get(id);
@@ -77,8 +79,9 @@ window.drawAll = async () => { for (const id of Object.keys(S.files)) if (!F(id)
 /* ---------------------------------------------------------------- printer strip */
 function strip() {
   const p = $("#printer"), L = live, busy = ["RUNNING", "PREPARE", "PAUSE", "SLICING"].includes(L.state), nm = nice(L);
-  p.dataset.s = busy ? "printing" : "none";
-  $("#ptext").textContent = L.problem && !L.state ? L.problem : busy ? `${L.state === "PAUSE" ? "Paused" : L.state === "RUNNING" ? "Printing" : "Getting ready"}: ${nm}, ${L.pct ?? 0}%${L.left_min ? `, done ${new Date((L.at + L.left_min*60)*1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}` : `Printer idle${nm ? `. Last: ${nm}` : ""}`;
+  p.dataset.s = busy ? "printing" : "none"; p.toggleAttribute("data-trouble", !!L.reload || (!!L.problem && !L.state));
+  const txt = (a, b = "") => $("#ptext").replaceChildren(...[h("span", {}, a), b && h("span", {}, b)].filter(Boolean));
+  if (L.problem && !L.state) txt(L.problem); else if (!busy) txt(`Printer idle${nm ? `. Last: ${nm}` : ""}`); else txt(`${L.state === "PAUSE" ? "Paused" : L.state === "RUNNING" ? "Printing" : "Getting ready"}: ${nm}`, `${L.pct ?? 0}%${L.left_min ? `, done ${new Date((L.at + L.left_min*60)*1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`);
   $("#pbar").hidden = !busy; $("#pbar i").style.width = `${L.pct || 0}%`;
 }
 const owner = id => S?.designs.find(d => d.pieces.some(p => p.files.includes(id)));
@@ -87,11 +90,12 @@ const clean = s => s.replace(/(\.gcode)?(\.3mf)?$/i, "").replace(/_/g, " ").trim
 
 /* ---------------------------------------------------------------- gallery */
 const FILTERS = [["all", "All", () => true], ["todo", "Not printed", s => ["none", "partly", "failed"].includes(s.state)], ["printed", "Printed", s => s.state === "printed"], ["ask", "Did this print?", s => s.ask && s.state !== "retired"], ["hold", "On hold or retired", s => ["hold", "retired"].includes(s.state)]];
+const icon = p => h("svg", { svg: 1, viewBox: "0 0 24 24", "aria-hidden": "true" }, h("path", { svg: 1, d: p }));
 function card(d) {
   const s = design(d), t = s.state === "partly" ? left(d) : total(d), tm = time(t);
   return h("div", { class: "cell" }, h("a", { class: `card${["hold", "retired"].includes(s.state) ? " off" : ""}`, href: `#/m/${d.id}` }, h("div", { class: "plate" }, picture(showFile(d), "")),
     h("div", { class: "txt" }, h("h3", {}, d.title), h("span", { class: "state", "data-s": s.state }, h("span", { class: "dot" }), s.label), h("span", { class: "facts" }, tm ? (s.state === "partly" ? `${tm} to go` : tm) : "Print time unknown"))),
-    h("button", { class: "copy", "aria-label": `Copy the ID of ${d.title}`, title: `Copy ${tag(d)}`, onclick: () => copy(nameFor(d)) }, "Copy ID"));
+    h("button", { class: "copy", "aria-label": `Copy the ID of ${d.title}`, title: `Copy ${tag(d)}`, onclick: () => copy(nameFor(d)) }, icon("M9 9h11v11H9zM5 15H4V4h11v1"), h("span", {}, "Copy ID")));
 }
 // folded topics are remembered in this browser; a search opens every topic so no match is hidden
 const folded = new Set((() => { try { return JSON.parse(localStorage.getItem("folded")) || []; } catch { return []; } })());
@@ -121,10 +125,10 @@ function model(id, fid) {
   const d = S.designs.find(x => x.id === id); if (!d) { location.hash = "#/"; return; }
   const p = d.pieces.find(x => x.files.includes(fid)) || needed(d).find(x => ["unsure", "none", "failed", "partly"].includes(piece(x).state)) || d.pieces[0], file = p.files.includes(fid) ? fid : cur(p);
   if (!$(".detail")) {
-    main.replaceChildren(h("div", { class: "detail" }, stage(), h("aside", { class: "side", "aria-label": "Details" })));
+    main.replaceChildren(h("div", { class: "detail" }, stage(), sheet(h("aside", { class: "side", "aria-label": "Details" }))));
     try { viewer = new Viewer($(".stage canvas"), { onDraw: overlay }); viewer.onTap = tap; } catch (e) { note(e.message); }
   }
-  side(d, p, file);
+  side(d, p, file); if (at.design !== id) at.stop = "peek"; snap();
   if (at.file !== file) open(file);
   at.design = id; document.title = `${d.title}, 3D Printing Gallery`;
 }
@@ -133,10 +137,11 @@ function stage() {
   const views = Object.keys(VIEWS).map(v => h("button", { onclick: () => viewer?.view(v) }, v[0].toUpperCase() + v.slice(1)));
   const tog = (n, on, f, title) => h("button", { "aria-pressed": String(on), title, onclick: e => { const x = e.currentTarget.getAttribute("aria-pressed") !== "true"; e.currentTarget.setAttribute("aria-pressed", x); f(x); } }, n);
   return h("div", { class: "stage" }, h("canvas", { tabindex: "0", "aria-label": "3D model. Drag to turn it, scroll or pinch to zoom, arrow keys also turn it." }), h("svg", { class: "over", "aria-hidden": "true" }), h("p", { class: "msg", hidden: true }),
+    h("a", { class: "out", href: "#/", "aria-label": "Back", onclick: e => { if (at.came) { e.preventDefault(); history_back(); } } }, icon("M15 5l-7 7 7 7")),
     h("div", { class: "ctl views", role: "group", "aria-label": "Views" }, views),
     h("div", { class: "ctl cutbox", hidden: true }, ["X", "Y", "Z"].map((n, i) => h("button", { "aria-pressed": String(i === 0), "aria-label": `Cut along ${n}`, onclick: e => { Object.assign(viewer.cut, { axis: i, flip: viewer.axes().e[i] < 0 }); e.currentTarget.parentNode.querySelectorAll("[aria-pressed]").forEach(b => b.setAttribute("aria-pressed", b === e.currentTarget)); viewer.draw(); } }, n)),
       h("input", { type: "range", min: "0", max: "1000", value: "500", "aria-label": "Cut position", oninput: e => { viewer.cut.t = e.target.value/1000; viewer.draw(); } }), h("button", { onclick: () => { viewer.cut.flip = !viewer.cut.flip; viewer.draw(); } }, "Flip")),
-    h("div", { class: "ctl modes", role: "group", "aria-label": "Inspect" }, tog("Measure", false, x => { at.pts = x ? [] : null; $(".stage").classList.toggle("measuring", x); readout(); viewer?.draw(); }, "Click two points on the part"),
+    h("div", { class: "ctl modes", role: "group", "aria-label": "Inspect" }, h("button", { class: "vbtn", "aria-expanded": "false", onclick: e => { const x = $(".stage").classList.toggle("showviews"); e.currentTarget.setAttribute("aria-expanded", x); } }, "Views"), tog("Measure", false, x => { at.pts = x ? [] : null; $(".stage").classList.toggle("measuring", x); readout(); viewer?.draw(); }, "Click two points on the part"),
       tog("Cut open", false, x => { $(".cutbox").hidden = !x; const i = [...document.querySelectorAll(".cutbox [aria-pressed]")].findIndex(b => b.getAttribute("aria-pressed") === "true"); if (viewer) { viewer.cut = x ? { axis: Math.max(0, i), t: $(".cutbox input").value/1000, flip: viewer.axes().e[Math.max(0, i)] < 0 } : null; viewer.draw(); } }, "Slice the part to see inside"),
       tog("Plate", true, x => { if (viewer) { viewer.plate = x; viewer.draw(); } }, "Show the printer's build plate"), tog("Edges", true, x => { if (viewer) { viewer.edges = x; viewer.draw(); } }, "Draw the edges")),
     h("div", { class: "readout", hidden: true, "aria-live": "polite" }));
@@ -148,10 +153,10 @@ async function open(file) {
     const cut = viewer.cut; viewer.load(m); viewer.cut = cut; if (at.pts) at.pts = []; readout(); note(""); parts();
   } catch (e) { if (at.file === slow) note(F(file).error ? "This file couldn't be converted for viewing." : e.message); }
 }
-function tap(x, y) { if (!at.pts) return; const k = viewer.pick(x, y, 9); if (!k) return; if (at.pts.length > 1) at.pts = []; at.pts.push(k.p); readout(); viewer.draw(); }
+function tap(x, y) { if (!at.pts) return false; const k = viewer.pick(x, y, finger.matches ? 22 : 9); if (!k) return true; if (at.pts.length > 1) at.pts = []; at.pts.push(k.p); readout(); viewer.draw(); return true; }
 function readout() {
   const r = $(".readout"); if (!r) return; r.hidden = !at.pts; if (!at.pts) return; const [a, b] = at.pts;
-  if (!b) { r.replaceChildren(a ? "Now click the second point." : "Click two points on the part. It snaps to corners."); return; }
+  if (!b) { const c = finger.matches ? "tap" : "click"; r.replaceChildren(a ? `Now ${c} the second point.` : `${c[0].toUpperCase()}${c.slice(1)} two points on the part. It snaps to corners.`); return; }
   const v = a.map((x, i) => Math.abs(x - b[i])), l = Math.hypot(...v); r.replaceChildren(h("strong", {}, `${l.toFixed(1)} mm`), `${(l/25.4).toFixed(2)} in`, h("br"), `Across ${v[0].toFixed(1)}, deep ${v[1].toFixed(1)}, up ${v[2].toFixed(1)}`);
 }
 function overlay(v) {
@@ -165,6 +170,34 @@ function parts() {
     const on = e.currentTarget.getAttribute("aria-pressed") !== "true"; ids.forEach(i => on ? viewer.hidden.delete(i) : viewer.hidden.add(i)); e.currentTarget.setAttribute("aria-pressed", on); e.currentTarget.querySelector(".st").textContent = on ? "Shown" : "Hidden"; viewer.draw(); } },
     h("span", { class: "nm" }, clean(n.replace(/^.*\//, "").replace(/\.stl$/i, "")), h("small", {}, (() => { const a = [0, 1, 2].map(k => Math.max(...ids.map(i => m.items[i].hi[k])) - Math.min(...ids.map(i => m.items[i].lo[k]))); return `${a.map(mm).join(" x ")} mm`; })())), h("span", { class: "st" }, "Shown"))))));
 }
+/* On a phone the details are a sheet over the viewer: peek (name and status), half, or full. Elsewhere they are a plain column. */
+function sheet(aside) {
+  const box = h("div", { class: "sheet" }, h("button", { class: "grab", "aria-label": "Details", onclick: () => snap(at.stop === "peek" ? "half" : "peek") }, h("i")), aside); let g = null;
+  box.addEventListener("touchstart", e => { const t = e.touches[0]; g = phone.matches && e.touches.length === 1 ? { y: t.clientY, h: box.offsetHeight, top: t.clientY - box.getBoundingClientRect().top, last: [t.clientY, e.timeStamp], v: 0 } : null; }, { passive: true });
+  box.addEventListener("touchmove", e => {
+    if (!g) return; const y = e.touches[0].clientY, up = g.y - y;
+    if (!g.on) {                                     // the first movement decides: drag the sheet, or let its contents scroll
+      if (!up) return; if (!(at.stop === "peek" || (aside.scrollTop <= 0 && (up < 0 || g.top < at.peek)))) { g = null; return; }
+      if (!e.cancelable) { g = null; return; } e.preventDefault(); if (Math.abs(up) < 5) return; g.on = true; $(".detail").classList.add("drag");
+    }
+    e.preventDefault(); const s = stops(), dt = e.timeStamp - g.last[1]; if (dt > 0) { g.v = .6*g.v + .4*(g.last[0] - y)/dt; g.last = [y, e.timeStamp]; }
+    $(".detail").style.setProperty("--sh", `${Math.max(s.peek*.8, Math.min(s.full, g.h + up))}px`);
+  }, { passive: false });
+  const end = () => { if (g?.on) { const s = stops(), want = box.offsetHeight + g.v*90; snap(Object.keys(s).reduce((a, k) => Math.abs(s[k] - want) < Math.abs(s[a] - want) ? k : a)); } g = null; };
+  box.addEventListener("touchend", end); box.addEventListener("touchcancel", end);
+  aside.addEventListener("focusin", e => { if (phone.matches && e.target.id === "note") snap("full"); });
+  return box;
+}
+function stops() { const H = $(".detail").clientHeight, peek = at.peek + Math.max(0, parseFloat(getComputedStyle($(".side")).paddingBottom) - 28 || 0); return { peek, half: Math.max(peek + 140, Math.round(H*.54)), full: H - 64 }; }
+function snap(to = at.stop || "peek") {
+  const d = $(".detail"); if (!d) return; d.classList.remove("drag"); at.stop = to; if (viewer) viewer.pad = phone.matches ? 66 : 0; if (!phone.matches) return;
+  const a = $(".side"), s = $(".side .state"); if (to === "peek") a.scrollTop = 0; at.peek = s.getBoundingClientRect().bottom - $(".sheet").getBoundingClientRect().top + a.scrollTop + 16;
+  const px = stops(); d.dataset.stop = to; d.style.setProperty("--sh", `${px[to]}px`); d.style.setProperty("--cv", `${Math.min(px[to], px.half)}px`); $(".grab").setAttribute("aria-expanded", to !== "peek");
+}
+addEventListener("resize", () => snap());
+const history_back = () => window.history.back();
+// on a phone, switching piece or version replaces the page, so Back always leaves the model
+document.addEventListener("click", e => { const a = e.target.closest?.(".side a.row"); if (a && phone.matches && !e.metaKey && !e.ctrlKey) { e.preventDefault(); location.replace(a.href); } });
 function side(d, p, file) {
   const s = design(d), f = F(file), st = f.st, vi = p.files.indexOf(file), many = d.pieces.length > 1, box = $(".side"), top = box.scrollTop;
   const count = n => change("/api/mark", { file, printed: n }, n ? `Counted as printed ${n === 1 ? "once" : `${n} times`}` : "Marked as not printed");
@@ -198,25 +231,26 @@ function history() {
     L.ams?.length && h("div", { class: "trays" }, L.ams.map(t => h("span", {}, sw(t.color), `A${t.slot} ${t.type}`))));
   main.replaceChildren(h("div", { class: "wrap narrow" }, now, h("table", {}, h("thead", {}, h("tr", {}, ["Finished", "Print", "Result", "Took"].map(x => h("th", { scope: "col" }, x)))), h("tbody", {}, S.runs.map(r => { const d = r.files?.length && owner(r.files[0]);
     return h("tr", {}, h("td", {}, r.end ? day(r.end, r.day_only) : "Now"), h("td", {}, d ? h("a", { href: `#/m/${d.id}/${r.files[0]}` }, d.title) : clean(r.name), h("small", {}, d ? clean(r.name) : "Not in the gallery"), r.note && h("small", {}, r.note)),
-      h("td", {}, h("span", { class: "state", "data-s": r.result }, h("span", { class: "dot" }), r.result === "failed" ? "Failed" : LABEL[r.result])), h("td", {}, r.start && r.end && !(r.seen_late && r.end - r.start < 120) ? dur(r.end - r.start) : "")); })))));
+      h("td", {}, h("span", { class: "state", "data-s": r.result }, h("span", { class: "dot" }), r.result === "failed" ? "Failed" : LABEL[r.result])), h("td", { class: "took" }, r.start && r.end && !(r.seen_late && r.end - r.start < 120) ? dur(r.end - r.start) : "")); })))));
 }
 
 /* ---------------------------------------------------------------- pages */
 function route(refreshing) {
   if (!S) return; const [, page, a, b] = location.hash.split("/"), kind = page === "m" ? "model" : page === "history" ? "history" : "gallery";
-  if (kind !== "model" && viewer) { viewer.destroy(); viewer = null; at = {}; }
+  if (kind === "model" && at.kind !== "model") at = { kind: at.kind }; if (kind !== "model" && viewer) { viewer.destroy(); viewer = null; at = {}; }
   if (kind !== at.kind && !refreshing) { if (at.kind === "gallery") scrollY = window.scrollY; }
-  const was = at.kind; at.kind = kind; document.body.classList.toggle("fixed", kind === "model"); document.title = "3D Printing Gallery";
+  const was = at.kind; if (kind === "model" && was && was !== kind) at.came = true; at.kind = kind; document.body.dataset.page = kind; document.body.classList.toggle("fixed", kind === "model"); document.title = "3D Printing Gallery";
   document.querySelectorAll("nav a").forEach(x => x.dataset.page === kind || (kind === "model" && x.dataset.page === "gallery") ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current"));
   if (kind === "model") model(a, b); else if (kind === "history") history(); else gallery();
   if (!refreshing && was !== kind) window.scrollTo(0, kind === "gallery" ? scrollY : 0); strip();
 }
 function refresh() { if (document.activeElement?.id === "note") { strip(); return; } route(true); }
 window.addEventListener("hashchange", () => route());
+$("#printer").addEventListener("click", e => { if (live.reload) { e.preventDefault(); location.reload(); } });
 async function poll() {
   try {
     if (!document.hidden) { const l = await api("/api/live"), rev = S?.rev; live = l; if (!S || l.rev !== rev) { S = await api("/api/state"); live = S.live; refresh(); } else { strip(); if (at.kind === "history" && l.state === "RUNNING") history(); } }
-  } catch { live = { problem: "Connection lost. Reload the page." }; strip(); if (!S) main.replaceChildren(h("p", { class: "empty" }, "The gallery server isn't answering. This page tries again every few seconds.")); }
+  } catch (e) { live = { problem: e.out ? "Signed out. Tap to sign in." : "Connection lost. Tap to reload.", reload: true }; strip(); if (!S) main.replaceChildren(h("p", { class: "empty" }, "The gallery server isn't answering. This page tries again every few seconds.")); }
   setTimeout(poll, 5000);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S) api("/api/live").then(l => { live = l; strip(); }).catch(() => {}); });

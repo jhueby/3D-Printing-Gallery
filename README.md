@@ -32,6 +32,7 @@ It checks that folder every minute and never changes anything in it.
 - **Pieces and versions.** One design can have several pieces, and each piece can have several versions.
 - **Copy ID.** Copies something like `Rail clip, Clip, version 2 of 2 [print:rail-clip/4857db3bacf9]`, handy for telling an assistant or a friend exactly which model you mean. Paste it into the search box, or run `python find.py "print:rail-clip"` to get the file path.
 - **Print next, retire, notes.** Saved on the server, so they are the same on every device.
+- **Phone layout.** Tabs at the bottom, a full-screen viewer with a pull-up details sheet, and pinch, two-finger move and double-tap. On an iPhone, use Share, Add to Home Screen to open it like an app.
 
 ## Follow a Bambu Lab printer
 

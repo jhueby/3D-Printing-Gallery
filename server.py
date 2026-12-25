@@ -25,6 +25,11 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' b
 FID = re.compile(r"^[0-9a-f]{12}$")
 
 
+def picture(b):
+    """Type of a saved picture. Safari can only make PNG, so both are kept under the same name."""
+    return "image/webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else "image/png" if b[:8] == b"\x89PNG\r\n\x1a\n" else None
+
+
 class App:
     def __init__(self):
         self.rev, self.building, self.cat, self.cat_m = int(time.time()), False, None, 0
@@ -124,7 +129,8 @@ class Handler(BaseHTTPRequestHandler):
             if not f.exists():
                 return self.js(dict(error="not ready"), 404)
             extra = dict(Content_Encoding="gzip") if m[1] == "mesh" else {}
-            return self.reply(200, f.read_bytes(), "application/octet-stream" if m[1] == "mesh" else "image/webp", Cache_Control="private, max-age=31536000, immutable", **extra)
+            data = f.read_bytes()
+            return self.reply(200, data, "application/octet-stream" if m[1] == "mesh" else picture(data) or "image/webp", Cache_Control="private, max-age=31536000, immutable", **extra)
         name = "index.html" if path == "/" else path.lstrip("/")
         f = (STATIC / name).resolve()
         if f.parent != STATIC.resolve() or not f.is_file():
@@ -135,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        limit = 400_000 if self.path.startswith("/thumb/") else 4000
+        limit = 900_000 if self.path.startswith("/thumb/") else 4000
         if n > limit:
             self.close_connection = True
             return self.js(dict(error="too large"), 413)
@@ -148,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.js(dict(error="refused"), 403)
         files = APP.catalog()["files"]
         if m := re.match(r"^/thumb/([0-9a-f]{12})$", self.path):
-            if m[1] not in files or body[:4] != b"RIFF" or body[8:12] != b"WEBP":
+            if m[1] not in files or not picture(body):
                 return self.js(dict(error="not a picture of a known model"), 400)
             (DATA / "thumb").mkdir(parents=True, exist_ok=True)
             (DATA / "thumb" / f"{m[1]}.webp").write_bytes(body)

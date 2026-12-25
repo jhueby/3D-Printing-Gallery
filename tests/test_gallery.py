@@ -100,6 +100,12 @@ class Server(unittest.TestCase):
         for path in ("/../server.py", "/%2e%2e/.env", "/.env", "/mesh/../../.env", "/data/marks.json"):
             self.assertEqual(self.ask("GET", path)[0], 404, path)
 
+    def test_pictures_can_be_webp_or_png(self):
+        import server
+        self.assertEqual(server.picture(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp")
+        self.assertEqual(server.picture(b"\x89PNG\r\n\x1a\n...."), "image/png")
+        self.assertIsNone(server.picture(b"<svg onload=x>"))
+
     def test_find_an_id(self):
         out = "\n".join(find.find("Rail clip [print:rail-clip]"))
         self.assertIn("version 2 of 2 (current)", out)

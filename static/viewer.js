@@ -94,7 +94,7 @@ export const VIEWS = { angle: [-0.62, 0.52], front: [0, 0], back: [Math.PI, 0], 
 
 export class Viewer {
   constructor(canvas, { plate = true, interactive = true, onDraw } = {}) {
-    this.cv = canvas; this.onDraw = onDraw; this.plate = plate; this.edges = true; this.cut = null; this.hidden = new Set(); this.mesh = null;
+    this.cv = canvas; this.onDraw = onDraw; this.plate = plate; this.edges = true; this.cut = null; this.hidden = new Set(); this.mesh = null; this.pad = 0;   // pad: pixels at the bottom covered by controls
     const gl = this.gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: !interactive });
     if (!gl) throw new Error("This browser can't show 3D (WebGL 2 is off).");
     this.setup();
@@ -150,7 +150,7 @@ export class Viewer {
   fit() {
     if (!this.mesh) return;
     const [lo, hi] = this.bounds(); this.target = lo.map((v, i) => (v + hi[i])/2); this.span = Math.hypot(...sub(hi, lo)) || 1;
-    const { r, u, e } = this.axes(), tv = Math.tan(this.fov/2), a = (this.cv.clientWidth || this.cv.width) / (this.cv.clientHeight || this.cv.height) || 1;
+    const { r, u, e } = this.axes(), H = this.cv.clientHeight || this.cv.height, free = H ? 1 - this.pad/H : 1, tv = Math.tan(this.fov/2)*free, a = (this.cv.clientWidth || this.cv.width) / (H*free) || 1;
     // a few thousand real corners: a bounding box leaves a lot of empty space around round or scattered parts
     const m = this.mesh, P = []; let n = 0; for (const [q, it] of m.items.entries()) if (!this.hidden.has(q)) n += it.count;
     const step = Math.max(1, Math.floor(n/4000));
@@ -173,7 +173,7 @@ export class Viewer {
     const { e, r, u } = this.axes(), eye = this.target.map((t, i) => t + e[i]*this.dist);
     const view = new Float32Array([r[0], u[0], e[0], 0, r[1], u[1], e[1], 0, r[2], u[2], e[2], 0, -dot(r, eye), -dot(u, eye), -dot(e, eye), 1]);
     const t = 1/Math.tan(this.fov/2), n = Math.max(this.dist - this.span*3, this.dist*.02), fr = this.dist + this.span*6 + 400;
-    return { eye, view, proj: new Float32Array([t*h/w, 0, 0, 0, 0, t, 0, 0, 0, 0, -(fr+n)/(fr-n), -1, 0, 0, -2*fr*n/(fr-n), 0]) };
+    return { eye, view, proj: new Float32Array([t*h/w, 0, 0, 0, 0, t, 0, 0, 0, -this.pad/(this.cv.clientHeight || h), -(fr+n)/(fr-n), -1, 0, 0, -2*fr*n/(fr-n), 0]) };
   }
   draw() { if (!this.raf && !this.dead) this.raf = requestAnimationFrame(() => { this.raf = 0; this.render(); }); }
   render() {
@@ -210,7 +210,7 @@ export class Viewer {
   // screen position (CSS px) of a point on the part, or null when it is behind the camera
   project(p) {
     const L = this.last; if (!L) return null; const v = L.view, c = [0, 1, 2].map(i => v[i]*p[0] + v[4+i]*p[1] + v[8+i]*p[2] + v[12+i]); if (c[2] > -1e-3) return null;
-    return [(L.proj[0]*c[0]/-c[2] + 1)/2*L.w, (1 - L.proj[5]*c[1]/-c[2])/2*L.h];
+    return [(L.proj[0]*c[0]/-c[2] + 1)/2*L.w, (1 - (L.proj[5]*c[1] + L.proj[9]*c[2])/-c[2])/2*L.h];
   }
   // the point on the part under the pointer, snapped to a corner when one is close
   pick(x, y, snap = 0) {
@@ -219,7 +219,7 @@ export class Viewer {
     gl.readBuffer(gl.COLOR_ATTACHMENT1); gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, id); gl.readBuffer(gl.COLOR_ATTACHMENT0); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (!a[0] || !id[3]) return null;
     const d = new Float32Array(new Uint32Array([a[0]]).buffer)[0], L = this.last, { e, r, u } = this.axes(), eye = this.target.map((t, i) => t + e[i]*this.dist);
-    const vx = (x/L.w*2 - 1)/L.proj[0]*d, vy = (1 - y/L.h*2)/L.proj[5]*d; let p = eye.map((v, i) => v + r[i]*vx + u[i]*vy - e[i]*d);
+    const vx = (x/L.w*2 - 1)/L.proj[0]*d, vy = (1 - y/L.h*2 + L.proj[9])/L.proj[5]*d; let p = eye.map((v, i) => v + r[i]*vx + u[i]*vy - e[i]*d);
     if (snap) {
       const m = this.mesh, R = snap*d/(L.proj[5]*L.h/2), q = p.map((v, i) => (v - m.lo[i])/m.scale), rr = R/m.scale; let best = rr*rr, k = -1;
       for (let i = 0; i < m.pos.length; i += 4) { const dx = m.pos[i]-q[0]; if (dx > rr || dx < -rr) continue; const dy = m.pos[i+1]-q[1], dz = m.pos[i+2]-q[2], s = dx*dx+dy*dy+dz*dz; if (s < best) { best = s; k = i; } }
@@ -232,7 +232,7 @@ export class Viewer {
     const pan = (dx, dy) => { const { r, u } = this.axes(), k = this.dist*2*Math.tan(this.fov/2)/cv.clientHeight; this.target = this.target.map((t, i) => t - r[i]*dx*k + u[i]*dy*k); };
     const zoom = (f, x, y) => {
       const nd = Math.min(Math.max(this.dist*f, this.span*.03), this.span*12), g = 1 - nd/this.dist, k = this.dist*2*Math.tan(this.fov/2)/cv.clientHeight, { r, u } = this.axes();
-      const ox = (x - cv.clientWidth/2)*k*g, oy = (cv.clientHeight/2 - y)*k*g; this.target = this.target.map((t, i) => t + r[i]*ox + u[i]*oy); this.dist = nd;
+      const ox = (x - cv.clientWidth/2)*k*g, oy = ((cv.clientHeight - this.pad)/2 - y)*k*g; this.target = this.target.map((t, i) => t + r[i]*ox + u[i]*oy); this.dist = nd;
     };
     const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, at(e)); two = null; if (pts.size === 1) { moved = 0; start = e.timeStamp; } else moved = 99; });
@@ -247,11 +247,16 @@ export class Viewer {
       }
       this.draw();
     });
-    const up = e => { if (!pts.delete(e.pointerId)) return; two = null; if (e.type === "pointerup" && moved < 5 && e.timeStamp - start < 600 && e.button === 0) this.onTap?.(...at(e)); };
+    const near = (x, y) => { const h = this.pick(x, y); if (h) { this.target = h.p; this.dist *= .55; this.draw(); } else this.fit(); };
+    let last = null, touch = false;                    // iPhones send no double click from a finger, so count the taps here
+    const up = e => {
+      if (!pts.delete(e.pointerId)) return; two = null; touch = e.pointerType === "touch"; if (e.type !== "pointerup" || moved > (touch ? 9 : 5) || e.timeStamp - start > 600 || e.button !== 0) return;
+      const q = at(e); if (touch && !this.onTap?.(...q)) { if (last && e.timeStamp - last.t < 320 && Math.hypot(q[0]-last.q[0], q[1]-last.q[1]) < 30) { last = null; near(...q); } else last = { q, t: e.timeStamp }; } else if (!touch) this.onTap?.(...q);
+    };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
     cv.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(Math.max(-60, Math.min(60, e.deltaY*(e.deltaMode ? 30 : 1)))*.0022), ...at(e)); this.draw(); }, { passive: false });
     cv.addEventListener("contextmenu", e => e.preventDefault());
-    cv.addEventListener("dblclick", e => { const h = this.pick(...at(e)); if (h) { this.target = h.p; this.dist *= .55; this.draw(); } else this.fit(); });
+    cv.addEventListener("dblclick", e => { if (!touch) near(...at(e)); }); cv.addEventListener("gesturestart", e => e.preventDefault());
     cv.addEventListener("keydown", e => {
       const s = .12, k = { ArrowLeft: () => this.yaw -= s, ArrowRight: () => this.yaw += s, ArrowUp: () => this.pitch = Math.min(this.pitch + s, 1.5707), ArrowDown: () => this.pitch = Math.max(this.pitch - s, -1.5707), "+": () => this.dist *= .85, "=": () => this.dist *= .85, "-": () => this.dist /= .85, "0": () => this.fit() }[e.key];
       if (k) { e.preventDefault(); k(); this.draw(); }
